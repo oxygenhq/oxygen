@@ -226,6 +226,9 @@ oxygen cases/login.js -d 1        # 1s delay between commands, for watching a ru
 
 `--pm` selects how parameter rows are read: `seq` (default), `random`, or `all`.
 With `all`, iteration count becomes the number of rows and `-i` is ignored.
+`--pm` works without `-p` too, for the file paired with the script
+(`oxygen cases/login.js --pm=all` with `cases/login.csv`), in a single script
+run and in a suite alike. A `-p` path is relative to the current folder.
 
 ## Verifying the result
 

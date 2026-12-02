@@ -138,8 +138,24 @@ web.waitForVisible(po.example.heading);
 
     '.gitignore': `node_modules/
 reports/
+# page sources and screenshots written by "oxygen session" commands
+.cb-attachments/
 `,
 };
+
+export const INIT_USAGE = `Usage: oxygen init [DIR] [--name=NAME] [--force]
+
+Scaffold an Oxygen project in DIR (default: the current folder):
+  oxygen.conf.js, oxygen.env.js, oxygen.po.js   configuration, environments, page objects
+  po/, cases/, suites/, data/                  page object files, test scripts, suites, data
+  CLAUDE.md, .gitignore
+
+  --name=NAME   Project name (default: the folder's name).
+  --force       Overwrite files that already exist; without it nothing is written.
+
+Then: set baseUrl in oxygen.env.js, replace the example case, and run
+"oxygen skills install" for the agent guidance.
+`;
 
 export default async function init(argv) {
     const dir = path.resolve(argv._[1] || argv.cwd || process.cwd());

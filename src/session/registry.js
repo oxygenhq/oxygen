@@ -144,9 +144,9 @@ export function listSessions() {
 
 /*
  * Resolve the session a command should act on: an explicitly requested id, or else the
- * most recently started live session.
+ * default session for the folder the command runs in (see pickDefaultSession).
  */
-export function resolveSession(sessionId = null) {
+export function resolveSession(sessionId = null, cwd = process.cwd()) {
     if (sessionId) {
         const record = readRecord(sessionId);
         if (!record) {
@@ -162,5 +162,44 @@ export function resolveSession(sessionId = null) {
     if (sessions.length === 0) {
         throw new Error('No live session. Start one with "oxygen session start [url]".');
     }
-    return sessions[0];
+    return pickDefaultSession(sessions, cwd);
+}
+
+const realPath = (p) => {
+    try {
+        return fs.realpathSync(p);
+    }
+    catch (e) {
+        return path.resolve(p);
+    }
+};
+
+const isSameOrInside = (dir, parent) => {
+    const rel = path.relative(parent, dir);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+/*
+ * Sessions belong to the machine, not to a project, so "the newest session" can be one that
+ * another terminal or another agent started for another project - and a command sent there
+ * clicks around in someone else's browser. The default is therefore the newest session
+ * started from this folder or a folder above it (so a command run from a project subfolder
+ * still finds it). A lone session is used wherever it was started, as before. With several
+ * live and none started from here, the command has to name one.
+ *
+ * sessions: live session records, newest first (as listSessions returns them).
+ */
+export function pickDefaultSession(sessions, cwd = process.cwd()) {
+    const here = realPath(cwd);
+    const fromHere = sessions.find(s => s.cwd && isSameOrInside(here, realPath(s.cwd)));
+    if (fromHere) {
+        return fromHere;
+    }
+    if (sessions.length === 1) {
+        return sessions[0];
+    }
+    throw new Error(
+        `${sessions.length} sessions are live and none was started from this folder. ` +
+        'Name one with --session=<id> ("oxygen session list" shows them).'
+    );
 }

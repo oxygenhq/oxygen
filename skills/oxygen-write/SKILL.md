@@ -306,8 +306,12 @@ substituted values appear correctly in reports. `params.username` and
 
 A parameters file auto-pairs with a test by filename — `cases/login.js` picks up
 `cases/login.csv` or `cases/login.txt` with no configuration. Explicit files
-(`-p data/users.xlsx`) also accept `.xlsx`, `.xls` and `.json`. Each row is one
-iteration; column headers become parameter names.
+(`-p data/users.xlsx`, relative to the current folder) also accept `.xlsx`,
+`.xls` and `.json`. Column headers become parameter names. By default a run uses
+only the **first row** (`--pm=seq`, one iteration); `--pm=all` - or
+`parameters: { mode: 'all' }` in `oxygen.conf.js` - runs one iteration per row,
+which is how CloudBeat runs a paired file. All iterations share one browser, so
+start each from a known state (open the start page, sign out, clear cookies).
 
 ## 9. Credentials
 

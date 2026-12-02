@@ -100,7 +100,8 @@ var self = module.exports = {
         suite.options = testConfig.options || null;
         suite.parallel = suiteDef.parallel || testConfig.parallel || testConfig.concurrency || 1;
         // initialize each test case
-        suiteDef.cases.forEach(caseDef => {
+        const paramMode = (testConfig.parameters && testConfig.parameters.mode) || 'seq';
+        for (const caseDef of suiteDef.cases) {
             // initialize testcase object
             const tc = new require('../model/testcase.js')();
             if (caseDef.name)
@@ -110,8 +111,15 @@ var self = module.exports = {
             tc.path = self.resolvePath(caseDef.path, testConfig.target.cwd);
             tc.format = 'js';
             tc.iterationCount = caseDef.iterations || caseDef.iterationCount || 1;
+            // A script's own parameter file (cases/login.csv next to cases/login.js) is used
+            // in a suite just as when the script runs alone - before, a data-driven case in a
+            // suite ran with its ${...} placeholders unresolved. Mode 'all' runs every row.
+            tc.paramManager = await self.loadParameterManager(tc.path, null, paramMode, true);
+            if (tc.paramManager && paramMode == 'all' && !caseDef.iterations && !caseDef.iterationCount) {
+                tc.iterationCount = tc.paramManager.rows;
+            }
             suite.cases.push(tc);
-        });
+        }
         return suite;
     },
 
@@ -145,11 +153,27 @@ var self = module.exports = {
         let paramFilePath = paramOpts && paramOpts.file ? paramOpts.file : null;
         let paramMode = paramOpts && paramOpts.mode ? paramOpts.mode : 'seq';
 
-        if (paramFilePath && cwd && !path.isAbsolute(paramFilePath)) {
-            paramFilePath = path.join(cwd, paramFilePath);
+        if (paramFilePath && !path.isAbsolute(paramFilePath)) {
+            paramFilePath = self.resolveParameterFile(paramFilePath, cwd);
         }
 
         return await self.loadParameterManager(mainFilePath, paramFilePath, paramMode, autoSearch);
+    },
+
+    /*
+     * A relative parameter file ("-p data/users.csv") is relative to the folder the command
+     * runs in, like any other path on a command line. It used to be resolved against the
+     * script's folder only, so "oxygen cases/login.js -p cases/login.csv" looked for
+     * cases/cases/login.csv; that location is still tried when the file isn't found from the
+     * current folder, so existing command lines keep working.
+     */
+    resolveParameterFile: function(paramFile, scriptDir = null, currentDir = process.cwd()) {
+        const fromCurrent = path.resolve(currentDir, paramFile);
+        if (fs.existsSync(fromCurrent) || !scriptDir) {
+            return fromCurrent;
+        }
+        const fromScript = path.resolve(scriptDir, paramFile);
+        return fs.existsSync(fromScript) ? fromScript : fromCurrent;
     },
 
     generateTestSuiteFromJsonFile: async function (filePath, paramFile, paramMode = null, options = {}) {

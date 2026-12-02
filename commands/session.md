@@ -13,8 +13,12 @@ oxygen web snapshot                          # every actionable element
 oxygen web click "id=login-button"
 oxygen session steps                         # everything run, in order
 oxygen session save cases/new.js             # write it out as a test
-oxygen session close --all
+oxygen session close                         # this folder's session
 ```
+
+`session start` prints the session id. With other terminals or agents running
+sessions too, pass `--session=<id>` on every command and close only your own
+(`oxygen session close <id>`); `--all` closes everyone's.
 
 `$ARGUMENTS` is what the user wants to reach or try. If empty, ask.
 
@@ -31,8 +35,8 @@ user can mean:
 
 Ask in one short question, for example: "Do you want to tell me the steps
 here and have me click through them, or do them yourself in the browser while
-I record?" Both modes need a visible browser, so start the session **without**
-`--headless` either way.
+I record?" Recording needs a visible browser; when you drive, start one visible too if
+they want to watch (see below), otherwise `--headless` is fine.
 
 When they will direct you, walk through it with the commands above. When they
 will do it themselves, use recording.
@@ -99,6 +103,19 @@ Each entry carries two locators: `ref=eN` addresses the element right now and
 must never be written into a test, and `locator` is the durable suggestion that
 belongs in `oxygen.po.js`. Narrow a large page with
 `oxygen web snapshot '{"viewportOnly":true}'`.
+
+## Saving screenshots and values
+
+`--out=FILE` writes a command's return value to a file instead of printing it. An image name
+decodes the base64 screenshot into a picture:
+
+```bash
+oxygen web takeScreenshot --out=test-results/run-1/screenshots/step-01.png
+oxygen web getText "id=total" --out=total.txt
+```
+
+Use it for evidence (one screenshot per step of a manual run) and whenever a value is too long to
+read in the terminal. A value that is not the image the file name says is refused, with exit code 1.
 
 ## Use the project instead of retyping it
 

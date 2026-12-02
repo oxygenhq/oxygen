@@ -10,10 +10,12 @@ This skill orchestrates the other three. Load `oxygen-write` before
 emitting any code, `oxygen-setup` when the project layout is unclear,
 and `oxygen-triage` on every failed run.
 
-> **Status.** The interactive session in step 2 is available:
-> `oxygen session start`, `oxygen web snapshot`, and `oxygen web <command>`.
-> The Oxygen MCP server is not built yet, so drive the session through the
-> CLI for now.
+> **Sessions.** Step 2 uses the interactive session: `oxygen session start`,
+> `oxygen web snapshot`, and `oxygen web <command>`. `session start` prints the
+> session id. A command without `--session=<id>` goes to the newest session
+> started from the current folder; when other terminals or agents may have
+> sessions open, pass `--session=<id>` on every command, and close only your
+> own (`oxygen session close <id>`, never `--all`).
 
 ## The rule that matters most
 
@@ -48,8 +50,8 @@ user can mean:
 
 Ask in one short question, for example: "Do you want to tell me the steps
 here and have me click through them, or do them yourself in the browser while
-I record?" Both modes need a visible browser, so start the session **without**
-`--headless` either way. When the user drives, follow
+I record?" Recording needs a visible browser; when you drive, start one visible too if
+they want to watch (see below), otherwise `--headless` is fine. When the user drives, follow
 **Recording what the user does** below, then continue from step 3 with the
 saved file as the draft script.
 
@@ -157,7 +159,7 @@ refs resolved to durable locators and exploration-only commands dropped. It
 exits 2 when some element had no stable locator, and marks each such line with
 a TODO — treat that as a draft, not a finished test.
 
-**Without a live session** (today): inspect the application's DOM through
+**Without a live session** (the application can't be opened from here): inspect the application's DOM through
 whatever means are available — browser devtools, the page source, an existing
 test that touches the same screens. Prefer reusing locators already proven in
 the project's `oxygen.po.js` over inventing new ones; existing page objects are
@@ -196,8 +198,12 @@ which carries state that will mask failures.
 oxygen cases/<feature>.js
 ```
 
-Use the machine-readable reporter when available (`--rf=json`) to read step
-results directly rather than parsing an HTML report.
+Use `--rf=agent` (and `--headless` unless the user is watching): it writes
+`agent-report.json` with the verdict and, for each failure, the error, the
+script line and the steps before it - read that rather than an HTML report.
+A data-driven test runs only the first parameter row unless you add `--pm=all`;
+the report then lists every row as its own case, with `iteration` and
+`parameters`.
 
 ## 5. Repair
 

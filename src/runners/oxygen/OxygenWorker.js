@@ -210,8 +210,11 @@ export default class OxygenWorker extends EventEmitter {
     }
 
     async callTestHook(hookName, hookArgs) {
-        if (!this._testHooks || !this._testHooks[hookName] || typeof this._testHooks[hookName] !== 'function') {
-            throw new Error(`Hook does not exist: ${hookName}`);
+        // A hook the project doesn't define is skipped, not an error: oxygen.conf.js may list only
+        // the hooks it needs (the scaffolded one has an empty "hooks" object), and the runner
+        // calls every hook around every command - throwing here logged two errors per step.
+        if (!this._testHooks || typeof this._testHooks[hookName] !== 'function') {
+            return;
         }
         await oxutil.executeTestHook(this._testHooks, hookName, hookArgs);
     }
