@@ -231,7 +231,8 @@ export function getConfigurations(target, argv) {
     }
     // merge options according to the following order (the last one overrides the previous one):
     // default options, project config file, command line arguments
-    return { ...DEFAULT_OPTS, ...projConfigOpts, ...cmdOpts, name: name };
+    const parameters = { ...DEFAULT_OPTS.parameters, ...projConfigOpts.parameters, ...cmdOpts.parameters };
+    return { ...DEFAULT_OPTS, ...projConfigOpts, ...cmdOpts, parameters, name: name };
 }
 
 /*
@@ -327,12 +328,18 @@ export function getCommandLineOptions(argv) {
             opts.reporting.outputDir = argv.ro;
         }
     }
-    // option: -p or --param and --pm
-    if (argv.p || argv.param) {
-        opts.parameters = {
-            file: argv.p || argv.param || null,
-            mode: argv.pm || 'seq'
-        };
+    // option: -p or --param and --pm, each on its own: "--pm=all" alone applies to the
+    // parameter file found next to the script (or named in oxygen.conf.js), and "-p" alone
+    // keeps the mode from oxygen.conf.js. getConfigurations merges them into the defaults.
+    const paramFile = argv.p || argv.param;
+    if (paramFile || argv.pm) {
+        opts.parameters = {};
+        if (paramFile) {
+            opts.parameters.file = paramFile;
+        }
+        if (argv.pm) {
+            opts.parameters.mode = argv.pm;
+        }
     }
 
     // switch: --specs - set specs if set by user through comnand line

@@ -15,8 +15,7 @@
  * the two.
  */
 
-import minimist from 'minimist';
-import { resolveVerb, getModuleNames } from './args';
+import { resolveVerb, getModuleNames, parseArgs } from './args';
 import { printUsage } from './help';
 import checkNodeVersion from './checkNodeVersion';
 
@@ -28,7 +27,7 @@ export async function main(rawArgs) {
         return 1;
     }
 
-    const argv = minimist(rawArgs);
+    const argv = parseArgs(rawArgs);
 
     if (argv.v || argv.version) {
         console.log(require('../../package.json').version);
@@ -40,6 +39,11 @@ export async function main(rawArgs) {
 
     // A module command documents itself from the catalogue, so `oxygen web click --help`
     // must reach it rather than being answered with the global usage screen.
+    if ((argv.help || argv.h) && verb === 'init') {
+        const { INIT_USAGE } = await import('./commands/init');
+        console.log(INIT_USAGE);
+        return 0;
+    }
     if ((argv.help || argv.h || verb === 'help') && !isModuleVerb) {
         printUsage();
         return verb === 'help' ? 0 : 1;

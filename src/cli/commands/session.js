@@ -102,7 +102,8 @@ async function start(argv) {
         client.disconnect();
     }
 
-    console.log(`session ${sessionId} · ${caps.browserName || 'chrome'} · wait ${timeoutMs(argv) / 1000}s${url ? ` · ${url}` : ''}`);
+    const headless = argv.headless === true || argv.headless === 'true';
+    console.log(`session ${sessionId} · ${caps.browserName || 'chrome'}${headless ? ' · headless' : ''} · wait ${timeoutMs(argv) / 1000}s${url ? ` · ${url}` : ''}`);
     console.log(`Run commands with: oxygen web <command> [args]   (add --session=${sessionId} when several are live)`);
     return 0;
 }
@@ -144,13 +145,21 @@ async function list(argv) {
         console.log('No live sessions. Start one with "oxygen session start [url]".');
         return 0;
     }
-    for (let i = 0; i < sessions.length; i++) {
-        const s = sessions[i];
+    let current = null;
+    try {
+        current = registry.pickDefaultSession(sessions, argv.cwd || process.cwd());
+    }
+    catch (e) {
+        // several sessions and none from this folder: there is no default to mark
+    }
+    for (const s of sessions) {
         const age = Math.round((Date.now() - (s.createdAt || Date.now())) / 1000);
-        const marker = i === 0 ? '*' : ' ';
+        const marker = s === current ? '*' : ' ';
         console.log(`${marker} ${s.id}  ${(s.browserName || '').padEnd(10)} pid ${String(s.pid).padEnd(8)} up ${age}s  ${s.cwd}`);
     }
-    console.log('\n* = current session (used when --session is omitted)');
+    console.log(current
+        ? '\n* = current session for this folder (used when --session is omitted)'
+        : '\nNo session was started from this folder: name one with --session=<id>.');
     return 0;
 }
 

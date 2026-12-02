@@ -4,6 +4,20 @@
 
 #### :rocket: New Feature
 * `--out=FILE` on session commands writes the return value to a file instead of printing it. An image file name (`.png`, `.jpg`) decodes a base64 value, so `oxygen web takeScreenshot --out=step-01.png` saves the screenshot as a picture.
+* The agent report (`--rf=agent`) gives each case of a data-driven run its `iteration` and the `parameters` row it ran with.
+* `oxygen init --help` describes `init`.
+
+#### :beetle: Bug Fix
+* A session command without `--session` goes to the newest session started from the current folder (or a folder above it), not the newest on the computer, so it can't drive a browser another terminal or agent opened for another project. A lone session is still used from anywhere; with several and none from this folder the command asks for `--session=<id>`.
+* `oxygen session start --headless <URL>` opened a blank page: a flag that takes no value (`--headless`, `--json`, `--all`, `--force`, ...) no longer swallows the word after it. `session start` also says when the browser is headless.
+* `--pm` without `-p` is applied to the parameter file paired with the script, so `oxygen cases/login.js --pm=all` runs every row of `cases/login.csv`; `-p` alone keeps the mode from `oxygen.conf.js`.
+* A relative `-p` path is resolved against the current folder (it was the script's folder, so `-p cases/login.csv` looked in `cases/cases/`); the script's folder is still tried when the file isn't there.
+* A suite run picks up each case's own parameter file (`cases/login.csv` next to `cases/login.js`) instead of leaving its `${...}` placeholders unresolved.
+* Hooks that `oxygen.conf.js` doesn't define are skipped quietly: the scaffolded empty `hooks` object made every command log `"beforeCommand" hook failed: Hook does not exist`.
+* `oxygen init` adds `.cb-attachments/` to the scaffolded `.gitignore`.
+
+#### :memo: Documentation
+* Agent skills: session ids and closing only your own session, `--rf=agent`, how many parameter rows a run uses, no stale "MCP server not built" note.
 
 ## v2.1.2 (2026-11-26)
 

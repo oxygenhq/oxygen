@@ -13,8 +13,12 @@ oxygen web snapshot                          # every actionable element
 oxygen web click "id=login-button"
 oxygen session steps                         # everything run, in order
 oxygen session save cases/new.js             # write it out as a test
-oxygen session close --all
+oxygen session close                         # this folder's session
 ```
+
+`session start` prints the session id. With other terminals or agents running
+sessions too, pass `--session=<id>` on every command and close only your own
+(`oxygen session close <id>`); `--all` closes everyone's.
 
 `$ARGUMENTS` is what the user wants to reach or try. If empty, ask.
 
@@ -31,8 +35,8 @@ user can mean:
 
 Ask in one short question, for example: "Do you want to tell me the steps
 here and have me click through them, or do them yourself in the browser while
-I record?" Both modes need a visible browser, so start the session **without**
-`--headless` either way.
+I record?" Recording needs a visible browser; when you drive, start one visible too if
+they want to watch (see below), otherwise `--headless` is fine.
 
 When they will direct you, walk through it with the commands above. When they
 will do it themselves, use recording.

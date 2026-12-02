@@ -39,6 +39,21 @@ const SKIP_DIRS = new Set(['node_modules', 'build', 'reports', 'apidocs']);
 // Locators short enough to appear inside unrelated code are worse than no answer at all.
 const MIN_LOCATOR_LENGTH = 4;
 
+/*
+ * Which iteration a case result belongs to, and the parameter row it ran with. A data-driven
+ * test otherwise shows up as several cases with the same name and no way to tell which row
+ * failed. Left out for a case that ran once without parameters.
+ */
+function iterationOf(suite, caze) {
+    const params = caze.context && caze.context.params;
+    const hasParams = params && typeof params === 'object' && Object.keys(params).length > 0;
+    const iteration = Math.max(suite.iterationNum || 1, caze.iterationNum || 1);
+    if (!hasParams && iteration === 1) {
+        return {};
+    }
+    return hasParams ? { iteration, parameters: params } : { iteration };
+}
+
 export default class AgentReporter extends FileReporterBase {
     constructor(options) {
         super(options);
@@ -93,6 +108,7 @@ export default class AgentReporter extends FileReporterBase {
                     cases.push({
                         suite: suite.name,
                         name: caze.name,
+                        ...iterationOf(suite, caze),
                         status: caze.status,
                         steps: commandSteps.length,
                         failedAtStep: failedIndexes.length
@@ -111,6 +127,7 @@ export default class AgentReporter extends FileReporterBase {
                         const caseFailure = {
                             suite: suite.name,
                             case: caze.name,
+                            ...iterationOf(suite, caze),
                             step: null,
                             type: caze.failure.type,
                             message: caze.failure.message,
@@ -147,6 +164,7 @@ export default class AgentReporter extends FileReporterBase {
         const description = {
             suite: suite.name,
             case: caze.name,
+            ...iterationOf(suite, caze),
             step: step.name,
             transaction: step.transaction || undefined,
             type: failure.type,

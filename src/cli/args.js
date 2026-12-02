@@ -9,11 +9,25 @@
 
 import fs from 'fs';
 import path from 'path';
+import minimist from 'minimist';
 
 const MODULE_NAME_MATCH_REGEX = /^module-(.+?)\.js$/;
 
 // verbs that are not module names
 export const TOP_LEVEL_VERBS = ['session', 'init', 'skills', 'mcp', 'help'];
+
+/*
+ * Flags that never take a value. Without declaring them, minimist reads the next word as
+ * the flag's value: "oxygen session start --headless https://x" made the URL the value of
+ * --headless and started the session without opening it, and "oxygen web click --json id=x"
+ * lost its locator. Options whose absence means "use the default" (--autowd, --reopen,
+ * --baseline, ...) are left out: a declared boolean is always present, as false.
+ */
+export const BOOLEAN_FLAGS = ['headless', 'json', 'all', 'force', 'user', 'includeFailed', 'help', 'h', 'version', 'v'];
+
+export function parseArgs(rawArgs) {
+    return minimist(rawArgs, { boolean: BOOLEAN_FLAGS });
+}
 
 /*
  * Module names are read from the ox_modules directory rather than by importing it -

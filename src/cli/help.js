@@ -20,7 +20,8 @@ Run tests:
 
 Interactive session:
   oxygen session start [URL]   Start a browser session and print its id.
-  oxygen session list          List live sessions. The newest is the default target.
+  oxygen session list          List live sessions; * marks the one commands from this
+                               folder use by default.
   oxygen session steps         Show every command executed in the session.
   oxygen session record start  Record what the user does by hand in the session's
                                (visible) browser: clicks, typing, selections, Enter.
@@ -137,7 +138,10 @@ General options:
   -v, --version              Display version information and exit.
 
 Session options:
-      --session=ID           Target a specific session. Defaults to the newest one.
+      --session=ID           Target a specific session. Default: the newest session
+                             started from this folder (or a folder above it); a lone
+                             session is used from anywhere. Name the id whenever
+                             several people or agents may have sessions open.
       --json                 Machine-readable output. Does not affect how command
                              arguments are parsed - use the "json:" prefix for that.
       --out=FILE             Write the command's return value to FILE instead of
