@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## Unreleased
+
+#### :rocket: New Feature
+* `--out=FILE` on session commands writes the return value to a file instead of printing it. An image file name (`.png`, `.jpg`) decodes a base64 value, so `oxygen web takeScreenshot --out=step-01.png` saves the screenshot as a picture.
+
 ## v2.1.2 (2026-11-26)
 
 #### :beetle: Bug Fix

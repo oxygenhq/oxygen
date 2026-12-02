@@ -100,6 +100,19 @@ must never be written into a test, and `locator` is the durable suggestion that
 belongs in `oxygen.po.js`. Narrow a large page with
 `oxygen web snapshot '{"viewportOnly":true}'`.
 
+## Saving screenshots and values
+
+`--out=FILE` writes a command's return value to a file instead of printing it. An image name
+decodes the base64 screenshot into a picture:
+
+```bash
+oxygen web takeScreenshot --out=test-results/run-1/screenshots/step-01.png
+oxygen web getText "id=total" --out=total.txt
+```
+
+Use it for evidence (one screenshot per step of a manual run) and whenever a value is too long to
+read in the terminal. A value that is not the image the file name says is refused, with exit code 1.
+
 ## Use the project instead of retyping it
 
 ```bash

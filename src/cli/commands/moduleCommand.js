@@ -20,6 +20,7 @@ import { coerceArgs } from '../coerce';
 import { printSteps, printValue, printFailure } from '../output';
 import { printModuleHelp, printCommandHelp } from '../help';
 import { PAGE_OBJECT_MODULE } from '../args';
+import { writeOutputFile } from '../outputFile';
 
 export default async function moduleCommand(argv) {
     const moduleName = argv._[0];
@@ -48,9 +49,27 @@ export default async function moduleCommand(argv) {
         client.disconnect();
     }
 
+    // --out: the return value goes to a file, and only where it went is reported
+    let saved = null;
+    let outError = null;
+    if (argv.out && !result.error) {
+        if (typeof argv.out !== 'string') {
+            outError = '--out needs a file name, e.g. --out=screenshots/step-01.png';
+        }
+        else {
+            try {
+                saved = writeOutputFile(argv.out, result.retval);
+            }
+            catch (e) {
+                outError = e.message;
+            }
+        }
+    }
+
     if (argv.json) {
-        console.log(JSON.stringify(result, null, 2));
-        return result.error ? 1 : 0;
+        const output = saved || outError ? { ...result, retval: undefined, saved: saved || undefined, outError: outError || undefined } : result;
+        console.log(JSON.stringify(output, null, 2));
+        return result.error || outError ? 1 : 0;
     }
 
     if (result.steps && result.steps.length) {
@@ -59,6 +78,14 @@ export default async function moduleCommand(argv) {
     if (result.error) {
         printFailure(result.error);
         return 1;
+    }
+    if (outError) {
+        console.error(outError);
+        return 1;
+    }
+    if (saved) {
+        console.log(`Saved ${saved.file} (${saved.bytes} bytes)`);
+        return 0;
     }
     printValue(result.retval);
     return 0;

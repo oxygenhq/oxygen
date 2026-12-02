@@ -140,6 +140,10 @@ Session options:
       --session=ID           Target a specific session. Defaults to the newest one.
       --json                 Machine-readable output. Does not affect how command
                              arguments are parsed - use the "json:" prefix for that.
+      --out=FILE             Write the command's return value to FILE instead of
+                             printing it. An image file name (.png, .jpg) decodes a
+                             base64 value, so a screenshot is saved as a picture:
+                               oxygen web takeScreenshot --out=shots/step-01.png
       --idleTimeout=SECONDS  Shut the session down after this much inactivity.
                              Default is 1800 (30 minutes).
       --timeout=SECONDS      How long commands wait for elements. Default is 10 in a
