@@ -67,7 +67,18 @@ declare namespace Oxygen {
          * @function writeCsv
          * @param {String} filePath - Absolute path to file
          * @param {Array} data - CSV data in format [{column_name_1: 'foo', column_name_2: 'bar'}]
-         * @param {Object=} options - [Options](https://github.com/anton-bot/objects-to-csv#async-todiskfilename-options)
+         * @param {Object=} options - Writing options:
+         *  `columns` (array of column names, default: all the keys found in `data`, in the order they first appear),
+         *  `delimiter` (default ","),
+         *  `header` (boolean, default true: write the column names as the first row),
+         *  `append` (boolean, default false: add the rows to the end of the existing file; if the file already has a header row,
+         *  its columns are used and the rows must not have other keys),
+         *  `bom` (boolean, default false: start a new file with a UTF-8 BOM so that Excel shows Unicode correctly),
+         *  `escapeFormulas` (boolean, default false: text values starting with =, +, - or @ get a leading apostrophe so
+         *  spreadsheet apps don't treat them as formulas; off by default so values such as phone numbers ("+972...") are
+         *  written exactly as given).
+         *  Values are written as text: numbers as they are, booleans as true/false, dates in ISO format, objects and arrays as JSON,
+         *  and null/undefined as an empty value.
          */
         writeCsv(filePath: string, data: any[], options?: any | undefined): void;
 

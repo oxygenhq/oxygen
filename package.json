@@ -89,7 +89,6 @@
     "moment": "2.31.0",
     "mongodb": "6.21.0",
     "nodemailer": "10.6.1",
-    "objects-to-csv": "3.0.0",
     "pdf2json": "4.0.3",
     "perfecto-reporting": "2.5.4",
     "sanitize-html": "2.18.2",

@@ -8,6 +8,7 @@
 * `oxygen init --help` describes `init`.
 
 #### :beetle: Bug Fix
+* `utils.writeCsv` keeps the columns in the order of the data (they were sorted alphabetically), and its `delimiter`, `header` and `append` options now work (they were ignored, and appending rows with other columns produced a broken file). Booleans are written as `true`/`false` (were `1` and an empty value) and dates in ISO format (were epoch milliseconds). New `columns` option; appending to a file that has a header uses the columns of that header. The `objects-to-csv` dependency is replaced with `xlsx`, which was already a dependency.
 * A session command without `--session` goes to the newest session started from the current folder (or a folder above it), not the newest on the computer, so it can't drive a browser another terminal or agent opened for another project. A lone session is still used from anywhere; with several and none from this folder the command asks for `--session=<id>`.
 * `oxygen session start --headless <URL>` opened a blank page: a flag that takes no value (`--headless`, `--json`, `--all`, `--force`, ...) no longer swallows the word after it. `session start` also says when the browser is headless.
 * `--pm` without `-p` is applied to the parameter file paired with the script, so `oxygen cases/login.js --pm=all` runs every row of `cases/login.csv`; `-p` alone keeps the mode from `oxygen.conf.js`.

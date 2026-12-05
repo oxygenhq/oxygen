@@ -144,18 +144,96 @@ export default class UtilsModule extends OxygenModule {
      * @function writeCsv
      * @param {String} filePath - Absolute path to file
      * @param {Array} data - CSV data in format [{column_name_1: 'foo', column_name_2: 'bar'}]
-     * @param {Object=} options - [Options](https://github.com/anton-bot/objects-to-csv#async-todiskfilename-options).
-     *  Also accepts `escapeFormulas` (boolean, default false): when true, text values starting with =, +, - or @ get a
-     *  leading apostrophe so spreadsheet apps don't treat them as formulas. Off by default so values such as
-     *  phone numbers ("+972...") are written exactly as given.
+     * @param {Object=} options - Writing options:
+     *  `columns` (array of column names, default: all the keys found in `data`, in the order they first appear),
+     *  `delimiter` (default ","),
+     *  `header` (boolean, default true: write the column names as the first row),
+     *  `append` (boolean, default false: add the rows to the end of the existing file; if the file already has a header row,
+     *  its columns are used and the rows must not have other keys),
+     *  `bom` (boolean, default false: start a new file with a UTF-8 BOM so that Excel shows Unicode correctly),
+     *  `escapeFormulas` (boolean, default false: text values starting with =, +, - or @ get a leading apostrophe so
+     *  spreadsheet apps don't treat them as formulas; off by default so values such as phone numbers ("+972...") are
+     *  written exactly as given).
+     *  Values are written as text: numbers as they are, booleans as true/false, dates in ISO format, objects and arrays as JSON,
+     *  and null/undefined as an empty value.
      */
     async writeCsv(filePath, data, options = {}) {
         try {
-            const ObjectsToCsv = require('objects-to-csv');
-            // objects-to-csv 3.x escapes such values by default; keep the previous output unless asked
-            const { escapeFormulas = false, ...diskOptions } = options;
-            const csv = new ObjectsToCsv(data, { escapeFormulas });
-            await csv.toDisk(filePath, { allColumns: true, ...diskOptions });
+            const fs = require('fs');
+            const XLSX = require('xlsx');
+            const { columns, delimiter = ',', header = true, append = false, bom = false, escapeFormulas = false } = options || {};
+
+            if (!Array.isArray(data)) {
+                throw new Error('The data must be an array of objects.');
+            }
+            for (const row of data) {
+                if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+                    throw new Error('The data must contain only objects.');
+                }
+            }
+            if (typeof delimiter !== 'string' || delimiter === '') {
+                throw new Error('The delimiter must be a non-empty string.');
+            }
+
+            let writeHeader = header;
+            let writeBom = bom;
+            let cols = columns;
+            if (cols !== undefined && (!Array.isArray(cols) || cols.length === 0)) {
+                throw new Error('The columns must be a non-empty array of column names.');
+            }
+
+            if (append && fs.existsSync(filePath) && fs.statSync(filePath).size > 0) {
+                // the file already has its content (and header, if there is one)
+                writeHeader = false;
+                writeBom = false;
+                if (header && !cols) {
+                    const { parse } = require('csv-parse/sync');
+                    const existing = fs.readFileSync(filePath, 'utf8');
+                    const [firstRow] = parse(existing, { bom: true, delimiter, to_line: 1, relax_column_count: true });
+                    cols = firstRow;
+                    const unknown = [...new Set(data.flatMap(row => Object.keys(row)))].filter(key => !cols.includes(key));
+                    if (unknown.length) {
+                        throw new Error('Unable to append: the file has no column named ' + unknown.join(', ') + '.');
+                    }
+                }
+            }
+
+            if (!cols) {
+                cols = [...new Set(data.flatMap(row => Object.keys(row)))];
+            }
+
+            // eslint-disable-next-line no-control-regex
+            const formulaPrefix =/^(?:[\s\x00-\x1f]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|[\t\r\n])/;
+            // convert the values to text here: the XLSX library would otherwise format them its own way (e.g. TRUE, 1/2/26, 1.23457E+19)
+            const toText = (value) => {
+                if (value === null || value === undefined) {
+                    return '';
+                }
+                if (value instanceof Date) {
+                    return isNaN(value) ? '' : value.toISOString();
+                }
+                if (typeof value === 'object') {
+                    return JSON.stringify(value);
+                }
+                if (typeof value === 'string' && escapeFormulas && formulaPrefix.test(value)) {
+                    return "'" + value;
+                }
+                return String(value);
+            };
+
+            const rows = data.map(row => cols.map(col => toText(row[col])));
+            if (writeHeader) {
+                rows.unshift(cols.map(col => String(col)));
+            }
+
+            let text = '';
+            if (rows.length && cols.length) {
+                text = XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(rows), { FS: delimiter, RS: '\n', blankrows: true }) + '\n';
+            }
+            if (writeBom && text) {
+                text = '\uFEFF' + text;
+            }
+            await fs.promises.writeFile(filePath, text, { encoding: 'utf8', flag: append ? 'a' : 'w' });
         } catch (e) {
             throw new OxError(errorHelper.errorCode.CSV_ERROR, e.message);
         }
