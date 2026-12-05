@@ -19,7 +19,23 @@ import utils from './utils';
 import libUtils from '../lib/util';
 import OxError from '../errors/OxygenError';
 import errorHelper from '../errors/helper';
-import ExcelReader from '../lib/param-reader-excel';
+import * as spreadsheet from '../lib/spreadsheet';
+import os from 'os';
+import path from 'path';
+
+// a relative path is relative to the working folder of the test (the same as for the pdf module), ~ is the home folder
+function wrapXlsxError(e) {
+    return e instanceof OxError ? e : new OxError(errorHelper.errorCode.XLSX_ERROR, e.message);
+}
+
+function resolveFilePath(filePath, options) {
+    utils.assertArgumentNonEmptyString(filePath, 'filePath');
+    const trimmed = filePath.trim();
+    if (trimmed[0] === '~') {
+        return path.join(os.homedir(), trimmed.slice(1));
+    }
+    return path.resolve((options && options.cwd) || process.cwd(), trimmed);
+}
 
 export default class UtilsModule extends OxygenModule {
     constructor(options, context, rs, logger, modules, services) {
@@ -99,13 +115,17 @@ export default class UtilsModule extends OxygenModule {
     /**
      * @summary Reads data from csv file
      * @function readCsv
-     * @param {String} filePath - Absolute path to file
-     * @param {Object=} options - [Options](https://csv.js.org/parse/options/)
+     * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
+     * @param {Object=} options - [Options](https://csv.js.org/parse/options/) such as `delimiter`, `columns` (false: return
+     *  an array of arrays, without treating the first row as the column names), `cast` (convert numbers and dates) and `from_line`.
+     *  Also accepts `encoding` (default "utf8"): the encoding of the file when it is not UTF-8, e.g. "windows-1255" or "utf-16le".
      */
     readCsv(filePath, options = {}) {
         const { parse } = require('csv-parse/sync');
         var fs = require('fs');
-        var path = require('path');
+        const { encoding = 'utf8', ...parseOptions } = options || {};
+
+        filePath = resolveFilePath(filePath, this.options);
 
         var ext = path.extname(filePath);
         if (ext !== '.csv' && ext !== '.txt') {
@@ -114,8 +134,12 @@ export default class UtilsModule extends OxygenModule {
 
         var data;
         try {
-            data = fs.readFileSync(filePath, 'utf8');
+            const content = fs.readFileSync(filePath);
+            data = /^utf-?8$/i.test(encoding) ? content.toString('utf8') : new TextDecoder(encoding).decode(content);
         } catch (e) {
+            if (e instanceof RangeError) {
+                throw new OxError(errorHelper.errorCode.CSV_ERROR, 'Unsupported encoding: ' + encoding);
+            }
             throw new OxError(errorHelper.errorCode.CSV_ERROR, 'Unable to read parameters file: ' + e);
         }
 
@@ -131,7 +155,7 @@ export default class UtilsModule extends OxygenModule {
         }
 
         try {
-            var table = parse(data, { bom: bom, columns: true, trim: true, ...options });
+            var table = parse(data, { bom: bom, columns: true, trim: true, ...parseOptions });
         } catch (e) {
             throw new OxError(errorHelper.errorCode.CSV_ERROR, e.message);
         }
@@ -142,7 +166,7 @@ export default class UtilsModule extends OxygenModule {
     /**
      * @summary Writes data into csv file
      * @function writeCsv
-     * @param {String} filePath - Absolute path to file
+     * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
      * @param {Array} data - CSV data in format [{column_name_1: 'foo', column_name_2: 'bar'}]
      * @param {Object=} options - Writing options:
      *  `columns` (array of column names, default: all the keys found in `data`, in the order they first appear),
@@ -161,6 +185,7 @@ export default class UtilsModule extends OxygenModule {
         try {
             const fs = require('fs');
             const XLSX = require('xlsx');
+            filePath = resolveFilePath(filePath, this.options);
             const { columns, delimiter = ',', header = true, append = false, bom = false, escapeFormulas = false } = options || {};
 
             if (!Array.isArray(data)) {
@@ -240,14 +265,62 @@ export default class UtilsModule extends OxygenModule {
     }
 
     /**
-     * @summary Reads data from Xlsx file
+     * @summary Reads data from an Excel file (xlsx or xls)
      * @function readXlsx
-     * @param {String} filePath - Absolute path to file
-     * @return {Array} - Array of xlsx data
+     * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
+     * @param {Object=} options - Reading options:
+     *  `sheet` (sheet name or zero-based index, default: the first sheet),
+     *  `header` (boolean, default true: the first row has the column names and the rows are returned as objects;
+     *  false: the rows are returned as arrays),
+     *  `range` (zero-based number of the row to start from, or an A1-style range such as "B2:D10"),
+     *  `defval` (value of empty cells, default ""),
+     *  `dates` (boolean, default false: date cells are returned as Excel serial numbers; true: as text such as
+     *  "2026-03-04" or "2026-03-04T10:30:00").
+     * @return {Array} - Array of rows
      */
-    async readXlsx(filePath) {
-        const reader = new ExcelReader();
-        return await reader.read(filePath);
+    async readXlsx(filePath, options = {}) {
+        try {
+            return spreadsheet.readSheet(resolveFilePath(filePath, this.options), options);
+        } catch (e) {
+            throw wrapXlsxError(e);
+        }
+    }
+
+    /**
+     * @summary Returns the names of the sheets of an Excel file
+     * @function getXlsxSheets
+     * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
+     * @return {Array} - Array of sheet names
+     */
+    async getXlsxSheets(filePath) {
+        try {
+            return spreadsheet.getSheetNames(resolveFilePath(filePath, this.options));
+        } catch (e) {
+            throw wrapXlsxError(e);
+        }
+    }
+
+    /**
+     * @summary Writes data into an Excel file (xlsx or xls)
+     * @function writeXlsx
+     * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
+     * @param {Array|Object} data - Rows in format [{column_name_1: 'foo', column_name_2: 'bar'}], or an object with
+     *  the rows of each sheet: {Sheet1: [...], Sheet2: [...]}
+     * @param {Object=} options - Writing options:
+     *  `sheetName` (default "Sheet1", when `data` is an array),
+     *  `columns` (array of column names, default: all the keys found in the rows; when `data` has several sheets, an object
+     *  with such an array for each sheet),
+     *  `header` (boolean, default true: write the column names as the first row),
+     *  `append` (boolean, default false: add the rows below the existing rows of the same sheet in an existing file;
+     *  other sheets are kept. The file is rewritten, so formatting other than number and date formats may be lost).
+     *  Numbers, booleans and dates keep their type; other values are written as text.
+     */
+    async writeXlsx(filePath, data, options = {}) {
+        try {
+            spreadsheet.writeSheets(resolveFilePath(filePath, this.options), data, options);
+        } catch (e) {
+            throw wrapXlsxError(e);
+        }
     }
 
     /**

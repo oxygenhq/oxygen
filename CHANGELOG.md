@@ -6,6 +6,10 @@
 * `--out=FILE` on session commands writes the return value to a file instead of printing it. An image file name (`.png`, `.jpg`) decodes a base64 value, so `oxygen web takeScreenshot --out=step-01.png` saves the screenshot as a picture.
 * The agent report (`--rf=agent`) gives each case of a data-driven run its `iteration` and the `parameters` row it ran with.
 * `oxygen init --help` describes `init`.
+* `utils.writeXlsx(filePath, data, options)` writes an Excel file (`.xlsx`/`.xls`): several sheets (`{ Sheet1: [...], Sheet2: [...] }`), `columns`, `header` and `append`. Numbers, booleans and dates keep their type.
+* `utils.getXlsxSheets(filePath)` returns the sheet names of an Excel file.
+* `utils.readXlsx(filePath, options)` takes `sheet` (name or index), `header`, `range`, `defval` and `dates` (date cells as text instead of serial numbers), and reads `.xls` too. Errors are reported as `XLSX_ERROR`.
+* `utils.readCsv` takes an `encoding` option (e.g. `windows-1255`), and `readCsv`/`writeCsv` accept paths relative to the working folder.
 
 #### :beetle: Bug Fix
 * `utils.writeCsv` keeps the columns in the order of the data (they were sorted alphabetically), and its `delimiter`, `header` and `append` options now work (they were ignored, and appending rows with other columns produced a broken file). Booleans are written as `true`/`false` (were `1` and an empty value) and dates in ISO format (were epoch milliseconds). New `columns` option; appending to a file that has a header uses the columns of that header. The `objects-to-csv` dependency is replaced with `xlsx`, which was already a dependency.

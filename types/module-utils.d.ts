@@ -57,15 +57,17 @@ declare namespace Oxygen {
         /**
          * @summary Reads data from csv file
          * @function readCsv
-         * @param {String} filePath - Absolute path to file
-         * @param {Object=} options - [Options](https://csv.js.org/parse/options/)
+         * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
+         * @param {Object=} options - [Options](https://csv.js.org/parse/options/) such as `delimiter`, `columns` (false: return
+         *  an array of arrays, without treating the first row as the column names), `cast` (convert numbers and dates) and `from_line`.
+         *  Also accepts `encoding` (default "utf8"): the encoding of the file when it is not UTF-8, e.g. "windows-1255" or "utf-16le".
          */
         readCsv(filePath: string, options?: any | undefined): any;
 
         /**
          * @summary Writes data into csv file
          * @function writeCsv
-         * @param {String} filePath - Absolute path to file
+         * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
          * @param {Array} data - CSV data in format [{column_name_1: 'foo', column_name_2: 'bar'}]
          * @param {Object=} options - Writing options:
          *  `columns` (array of column names, default: all the keys found in `data`, in the order they first appear),
@@ -83,12 +85,45 @@ declare namespace Oxygen {
         writeCsv(filePath: string, data: any[], options?: any | undefined): void;
 
         /**
-         * @summary Reads data from Xlsx file
+         * @summary Reads data from an Excel file (xlsx or xls)
          * @function readXlsx
-         * @param {String} filePath - Absolute path to file
-         * @return {Array} - Array of xlsx data
+         * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
+         * @param {Object=} options - Reading options:
+         *  `sheet` (sheet name or zero-based index, default: the first sheet),
+         *  `header` (boolean, default true: the first row has the column names and the rows are returned as objects;
+         *  false: the rows are returned as arrays),
+         *  `range` (zero-based number of the row to start from, or an A1-style range such as "B2:D10"),
+         *  `defval` (value of empty cells, default ""),
+         *  `dates` (boolean, default false: date cells are returned as Excel serial numbers; true: as text such as
+         *  "2026-03-04" or "2026-03-04T10:30:00").
+         * @return {Array} - Array of rows
          */
-        readXlsx(filePath: string): any[];
+        readXlsx(filePath: string, options?: any | undefined): Promise<any[]>;
+
+        /**
+         * @summary Returns the names of the sheets of an Excel file
+         * @function getXlsxSheets
+         * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
+         * @return {Array} - Array of sheet names
+         */
+        getXlsxSheets(filePath: string): Promise<string[]>;
+
+        /**
+         * @summary Writes data into an Excel file (xlsx or xls)
+         * @function writeXlsx
+         * @param {String} filePath - Absolute path to file, or a path relative to the working folder.
+         * @param {Array|Object} data - Rows in format [{column_name_1: 'foo', column_name_2: 'bar'}], or an object with
+         *  the rows of each sheet: {Sheet1: [...], Sheet2: [...]}
+         * @param {Object=} options - Writing options:
+         *  `sheetName` (default "Sheet1", when `data` is an array),
+         *  `columns` (array of column names, default: all the keys found in the rows; when `data` has several sheets, an object
+         *  with such an array for each sheet),
+         *  `header` (boolean, default true: write the column names as the first row),
+         *  `append` (boolean, default false: add the rows below the existing rows of the same sheet in an existing file;
+         *  other sheets are kept. The file is rewritten, so formatting other than number and date formats may be lost).
+         *  Numbers, booleans and dates keep their type; other values are written as text.
+         */
+        writeXlsx(filePath: string, data: any[] | any, options?: any | undefined): Promise<void>;
 
         /**
          * @summary Uses the DNS protocol to resolve a host name
