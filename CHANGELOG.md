@@ -1,28 +1,27 @@
 # CHANGELOG
 
-## Unreleased
+## v2.2.0 (2026-12-07)
 
 #### :rocket: New Feature
-* `--out=FILE` on session commands writes the return value to a file instead of printing it. An image file name (`.png`, `.jpg`) decodes a base64 value, so `oxygen web takeScreenshot --out=step-01.png` saves the screenshot as a picture.
-* The agent report (`--rf=agent`) gives each case of a data-driven run its `iteration` and the `parameters` row it ran with.
-* `oxygen init --help` describes `init`.
-* `utils.writeXlsx(filePath, data, options)` writes an Excel file (`.xlsx`/`.xls`): several sheets (`{ Sheet1: [...], Sheet2: [...] }`), `columns`, `header` and `append`. Numbers, booleans and dates keep their type.
-* `utils.getXlsxSheets(filePath)` returns the sheet names of an Excel file.
-* `utils.readXlsx(filePath, options)` takes `sheet` (name or index), `header`, `range`, `defval` and `dates` (date cells as text instead of serial numbers), and reads `.xls` too. Errors are reported as `XLSX_ERROR`.
-* `utils.readCsv` takes an `encoding` option (e.g. `windows-1255`), and `readCsv`/`writeCsv` accept paths relative to the working folder.
+* `--out=FILE` on session commands saves the return value to a file. A `.png`/`.jpg` name decodes a base64 value, e.g. `oxygen web takeScreenshot --out=step-01.png`.
+* The agent report (`--rf=agent`) shows each data-driven case's `iteration` and `parameters` row.
+* `oxygen init --help`.
+* `utils.writeXlsx` writes `.xlsx`/`.xls` files (several sheets, `columns`, `header`, `append`); `utils.getXlsxSheets` lists the sheets.
+* `utils.readXlsx` takes `sheet`, `header`, `range`, `defval` and `dates` options, reads `.xls`, and fails with `XLSX_ERROR`.
+* `utils.readCsv` takes an `encoding` option; `readCsv`/`writeCsv` accept paths relative to the working folder.
 
 #### :beetle: Bug Fix
-* `utils.writeCsv` keeps the columns in the order of the data (they were sorted alphabetically), and its `delimiter`, `header` and `append` options now work (they were ignored, and appending rows with other columns produced a broken file). Booleans are written as `true`/`false` (were `1` and an empty value) and dates in ISO format (were epoch milliseconds). New `columns` option; appending to a file that has a header uses the columns of that header. The `objects-to-csv` dependency is replaced with `xlsx`, which was already a dependency.
-* A session command without `--session` goes to the newest session started from the current folder (or a folder above it), not the newest on the computer, so it can't drive a browser another terminal or agent opened for another project. A lone session is still used from anywhere; with several and none from this folder the command asks for `--session=<id>`.
-* `oxygen session start --headless <URL>` opened a blank page: a flag that takes no value (`--headless`, `--json`, `--all`, `--force`, ...) no longer swallows the word after it. `session start` also says when the browser is headless.
-* `--pm` without `-p` is applied to the parameter file paired with the script, so `oxygen cases/login.js --pm=all` runs every row of `cases/login.csv`; `-p` alone keeps the mode from `oxygen.conf.js`.
-* A relative `-p` path is resolved against the current folder (it was the script's folder, so `-p cases/login.csv` looked in `cases/cases/`); the script's folder is still tried when the file isn't there.
-* A suite run picks up each case's own parameter file (`cases/login.csv` next to `cases/login.js`) instead of leaving its `${...}` placeholders unresolved.
-* Hooks that `oxygen.conf.js` doesn't define are skipped quietly: the scaffolded empty `hooks` object made every command log `"beforeCommand" hook failed: Hook does not exist`.
-* `oxygen init` adds `.cb-attachments/` to the scaffolded `.gitignore`.
+* `utils.writeCsv` keeps columns in data order (was alphabetical); `delimiter`, `header` and `append` now work; booleans are written as `true`/`false` and dates in ISO format. New `columns` option. `objects-to-csv` is replaced with `xlsx`.
+* A session command without `--session` uses the newest session started from the current folder (or above), not the newest on the computer. With several sessions and none from this folder, pass `--session=<id>`.
+* `oxygen session start --headless <URL>` opened a blank page: flags without a value (`--headless`, `--json`, `--all`, `--force`, ...) no longer swallow the next word.
+* `--pm` without `-p` applies to the script's paired parameter file, e.g. `oxygen cases/login.js --pm=all` runs every row of `cases/login.csv`.
+* A relative `-p` path is resolved against the current folder first, then the script's folder.
+* A suite run uses each case's own parameter file instead of leaving `${...}` placeholders unresolved.
+* Hooks missing from `oxygen.conf.js` are skipped quietly instead of logging `Hook does not exist` on every command.
+* `oxygen init` adds `.cb-attachments/` to `.gitignore`.
 
 #### :memo: Documentation
-* Agent skills: session ids and closing only your own session, `--rf=agent`, how many parameter rows a run uses, no stale "MCP server not built" note.
+* Agent skills updated: session ids, `--rf=agent`, parameter rows per run.
 
 ## v2.1.2 (2026-11-26)
 
