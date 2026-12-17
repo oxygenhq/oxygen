@@ -61,7 +61,70 @@ function isSyncArrayCallback(path) {
         return false;
     }
     const propertyName = callee.property && (callee.property.name || callee.property.value);
+    // a forEach callback that calls anything is kept async and driven by __oxygenForEach (see below)
+    if (path.listKey === 'arguments' && path.key === 0 && isAwaitableForEachCall(path.parentPath)) {
+        return false;
+    }
     return SYNC_ARRAY_CALLBACK_METHODS.has(propertyName);
+}
+
+// `list.forEach(function (el) { ... web.getText(el) ... })`. In Oxygen 1.x every command was
+// synchronous, so a forEach over findElements() results just worked. Now each command is async,
+// and forEach neither waits for its callback nor uses what it returns: the commands ran out of
+// order, a command's result was a Promise, and its failure was never reported. Unlike map/filter/...
+// forEach returns nothing, so the whole call can instead be replaced with a helper that runs the
+// (now async) callback for each element, one after another, and is awaited - what a for-of loop does.
+// Only done when the callback calls something: one that doesn't (`list.forEach(x => sum += x)`)
+// stays as written.
+function isAwaitableForEachCall(callPath) {
+    const node = callPath.node;
+    if (!node || node.type !== 'CallExpression' || node.arguments.length < 1 || node.arguments.length > 2) {
+        return false;
+    }
+    const callee = node.callee;
+    if (!callee || callee.type !== 'MemberExpression' || callee.computed ||
+        !callee.property || callee.property.name !== 'forEach') {
+        return false;
+    }
+    const callback = node.arguments[0];
+    if (!callback || (callback.type !== 'FunctionExpression' && callback.type !== 'ArrowFunctionExpression') ||
+        callback.generator || callback.async) {
+        return false;
+    }
+    let found = false;
+    callPath.get('arguments.0').traverse({
+        CallExpression(inner) {
+            found = true;
+            inner.stop();
+        }
+    });
+    return found;
+}
+
+const OXYGEN_FOREACH_HELPER_NAME = '__oxygenForEach';
+
+function buildOxygenForEachHelperDecl() {
+    // Array.prototype.forEach semantics (skips holes, passes (item, index, list), thisArg), but waits
+    // for each call. Anything that is not an array (Map, Set, ...) keeps its own forEach, and all
+    // of its callbacks are awaited together.
+    return babel.template.statement.ast(`
+        async function ${OXYGEN_FOREACH_HELPER_NAME}(list, callback, thisArg) {
+            if (!Array.isArray(list)) {
+                if (list && typeof list.forEach === 'function') {
+                    const pending = [];
+                    list.forEach(function () { pending.push(callback.apply(thisArg, arguments)); });
+                    await Promise.all(pending);
+                    return;
+                }
+                return list.forEach(callback, thisArg);
+            }
+            for (let i = 0; i < list.length; i++) {
+                if (i in list) {
+                    await callback.call(thisArg, list[i], i, list);
+                }
+            }
+        }
+    `);
 }
 
 // Global module namespaces exposed to user scripts. Every command on one of these is
@@ -129,7 +192,11 @@ function buildOxygenRequireHelperDecl(t) {
             t.binaryExpression('===', t.unaryExpression('typeof', thenMember), t.stringLiteral('function'))
         )
     );
-    const thenCallback = t.functionExpression(null, [], t.blockStatement([t.returnStatement(mVar)]));
+    // The module is read again once it is ready: a file that does `module.exports = {...}` in its (now
+    // async) top level has replaced the object `m` that was captured before that happened.
+    const thenCallback = t.functionExpression(null, [], t.blockStatement([
+        t.returnStatement(t.callExpression(t.identifier('require'), [t.cloneNode(idParam)]))
+    ]));
     const ifStmt = t.ifStatement(
         condition,
         t.blockStatement([t.returnStatement(t.callExpression(thenMember, [thenCallback]))])
@@ -157,13 +224,55 @@ function programHasTopLevelOxygenCall(programPath) {
             initPath.skip();
         },
         CallExpression(callPath) {
-            if (isOxygenNamespaceCall(callPath.node)) {
+            if (isOxygenNamespaceCall(callPath.node) || isUserFunctionCall(callPath)) {
                 found = true;
                 callPath.stop();
             }
         }
     });
     return found;
+}
+
+const isRelativePath = (value) => typeof value === 'string' && /^\.{1,2}[\\/]/.test(value);
+
+// true if the call is to a function of the user's own code: one declared in this file, or taken
+// from another of the user's files (`import x from './x'`, `const { f } = require('./x')`).
+// Every function in a script is made async (see the visitors below), so such a call returns a
+// Promise even when the function does nothing asynchronous itself. At the top level of a support
+// file the call must therefore be awaited - `const p = helpers.getFilePath('a.pfx')` used to leave
+// a Promise in `p` - which is only possible once the top level is wrapped (see Program.enter).
+function isUserFunctionCall(callPath) {
+    let callee = callPath.node.callee;
+    while (callee && callee.type === 'MemberExpression') {
+        callee = callee.object;
+    }
+    if (!callee || callee.type !== 'Identifier') {
+        return false;
+    }
+    const binding = callPath.scope.getBinding(callee.name);
+    if (!binding) {
+        return false;
+    }
+    const bindingPath = binding.path;
+    if (binding.kind === 'module') {
+        return !!bindingPath.parent && bindingPath.parent.type === 'ImportDeclaration' &&
+            isRelativePath(bindingPath.parent.source.value);
+    }
+    if (bindingPath.isFunctionDeclaration()) {
+        return true;
+    }
+    if (bindingPath.isVariableDeclarator()) {
+        let init = bindingPath.node.init;
+        if (init && (init.type === 'FunctionExpression' || init.type === 'ArrowFunctionExpression')) {
+            return true;
+        }
+        while (init && init.type === 'MemberExpression') {
+            init = init.object;
+        }
+        return !!init && init.type === 'CallExpression' && isRequireCall(init) &&
+            init.arguments[0].type === 'StringLiteral' && isRelativePath(init.arguments[0].value);
+    }
+    return false;
 }
 
 // Helper functions @babel/plugin-transform-modules-commonjs injects at the top level of a
@@ -369,6 +478,20 @@ function createAsyncTransformPlugin() {
                     }
                     return;
                 }
+                if (isAwaitableForEachCall(path)) {
+                    const [callback, thisArg] = path.node.arguments;
+                    state.needsOxygenForEachHelper = true;
+                    const helperCall = t.callExpression(t.identifier(OXYGEN_FOREACH_HELPER_NAME),
+                        [path.node.callee.object, callback, ...(thisArg ? [thisArg] : [])]);
+                    const forEachAwait = t.awaitExpression(helperCall);
+                    if (path.node.loc) {
+                        forEachAwait.loc = path.node.loc;
+                        forEachAwait.start = path.node.start;
+                        forEachAwait.end = path.node.end;
+                    }
+                    path.replaceWith(forEachAwait);
+                    return;
+                }
                 const awaitExpr = t.awaitExpression(t.cloneNode(path.node));
                 // copy source location so retainLines: true keeps it on the original line
                 if (path.node.loc) {
@@ -422,6 +545,9 @@ function createAsyncTransformPlugin() {
                     }
                     if (state.needsOxygenRequireHelper) {
                         path.node.body.unshift(buildOxygenRequireHelperDecl(t));
+                    }
+                    if (state.needsOxygenForEachHelper) {
+                        path.node.body.unshift(buildOxygenForEachHelperDecl());
                     }
                     if (!state.opts.wrapInIIFE) {
                         if (state.wrapTopLevelInReady) {

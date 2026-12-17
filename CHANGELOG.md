@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v2.2.1 (2026-12-17)
+
+#### :beetle: Bug Fix
+* Commands inside a `forEach` callback (e.g. over `web.findElements()` results) are awaited in order, as in 1.x. They returned Promises.
+* A call to your own function at the top level of a support file (`const p = helpers.getPath('a.pfx')`) is awaited. It left a Promise in `p`.
+
 ## v2.2.0 (2026-12-07)
 
 #### :rocket: New Feature
