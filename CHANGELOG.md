@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v2.2.2 (2026-12-18)
+
+#### :beetle: Bug Fix
+* `find`, `findIndex`, `findLast`, `some`, `every`, `filter`, `map`, `flatMap`, `reduce` and `Array.from` wait for the commands in their callbacks, as in 1.x. `forEach` now does it too for `async` callbacks and functions passed by name.
+* A getter that runs commands (`get items() { return web.findElements(...); }`) works again, also when it is in another file.
+* Functions which run no commands stay synchronous. It fixes `toString`, `toJSON`, `valueOf`, `replace` callbacks, named sort comparators and generators.
+* Commands work with `?.`, in `new X(...)` arguments, in tagged templates and with `.then()`/`.catch()`.
+
 ## v2.2.1 (2026-12-17)
 
 #### :beetle: Bug Fix

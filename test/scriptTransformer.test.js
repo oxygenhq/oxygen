@@ -88,3 +88,191 @@ test('a top-level call to a function of the user\'s own files is awaited in a su
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('forEach with a named function or an async callback waits for each element too', async () => {
+    const out = await run(`
+        function clickEl(el) { web.click(el); }
+        els.forEach(clickEl);
+        els.forEach(async el => { await web.click(el); log.info('async ' + el.name); });
+        log.info('after');
+    `);
+    assert.deepStrictEqual(out, [
+        'click a', 'click b', 'click c',
+        'click a', 'async a', 'click b', 'async b', 'click c', 'async c',
+        'after'
+    ]);
+});
+
+test('find, findIndex, some, every, filter and map wait for the commands in their callbacks', async () => {
+    const out = await run(`
+        var found = els.find(el => web.getText(el) == 'b');
+        var missing = els.find(el => web.getText(el) == 'zzz');
+        var index = els.findIndex(el => web.getText(el) == 'c');
+        var some = els.some(el => web.getText(el) == 'a');
+        var every = els.every(el => web.getText(el) != 'a');
+        var kept = els.filter(el => web.getText(el) != 'b');
+        var mapped = els.map(el => web.getText(el));
+        log.info(JSON.stringify([found && found.name, missing, index, some, every, kept.map(e => e.name), mapped]));
+    `);
+    assert.deepStrictEqual(JSON.parse(out[out.length - 1]), ['b', null, 2, true, false, ['a', 'c'], ['a', 'b', 'c']].map(
+        (x, i) => i === 1 ? null : x));
+});
+
+test('find stops at the first match', async () => {
+    const out = await run(`var el = els.find(e => web.getText(e) == 'a');`);
+    assert.deepStrictEqual(out, ['got a']);
+});
+
+test('a class method that finds an element by its text, as in a page object', async () => {
+    const out = await run(`
+        class Page {
+            tabs() { return els; }
+            selectTab(name) { return this.tabs().find(tab => web.getText(tab) == name); }
+        }
+        var tab = new Page().selectTab('c');
+        log.info('selected ' + tab.name);
+    `);
+    assert.strictEqual(out[out.length - 1], 'selected c');
+});
+
+test('callbacks without commands, sort and reduce are left alone', () => {
+    const code = transform('var r = els.map(e => e.n * 2).filter(n => n > 1).sort((a, b) => a - b).reduce((s, n) => s + n, 0);', 'test.js', true);
+    assert.ok(!code.includes('__oxygenArray'));
+});
+
+test('a getter that calls commands is awaited where it is read, in this file and in imported ones', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { installRequireHook, uninstallRequireHook } = require('../build/core/scriptTransformer');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ox-transformer-'));
+    global.__fake = { items: async () => ['a', 'b', 'c'], title: async () => ' T ' };
+    try {
+        fs.writeFileSync(path.join(dir, 'base-page.js'), [
+            'export class BasePage {',
+            "    get plain() { return 'p'; }",
+            '    get items() { return __fake.items(); }',
+            '    get title() { const t = __fake.title(); return t.trim(); }',
+            '}'
+        ].join('\n'));
+        fs.writeFileSync(path.join(dir, 'child-page.js'), [
+            "import { BasePage } from './base-page';",
+            'export class ChildPage extends BasePage {',
+            '    async count() { return this.items.length; }',
+            '}'
+        ].join('\n'));
+        fs.writeFileSync(path.join(dir, 'main.js'), [
+            "const { ChildPage } = require('./child-page');",
+            'const page = new ChildPage();',
+            'global.__got = [page.items.length, page.title, page.plain, await page.count()];'
+        ].join('\n').replace('await page.count()', 'page.count()'));
+        installRequireHook(dir);
+        try {
+            await require(path.join(dir, 'main.js'));
+            assert.deepStrictEqual(global.__got, [3, 'T', 'p', 3]);
+        } finally {
+            uninstallRequireHook();
+        }
+    } finally {
+        delete global.__got;
+        delete global.__fake;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('a function with nothing to wait for stays synchronous, for the callers that need a value', async () => {
+    const out = await run(`
+        class Page {
+            toString() { return String(this.name).trim(); }
+        }
+        const page = new Page();
+        page.name = ' home ';
+        function byName(a, b) { return a.localeCompare(b); }
+        function* numbers() { yield 1; yield Math.max(1, 2); }
+        const iterable = { *[Symbol.iterator]() { yield 3; } };
+        log.info([
+            '' + page,
+            ['b', 'a'].sort(byName).join(),
+            'abc'.replace(/a/, m => m.toUpperCase()),
+            JSON.stringify({ n: 1 }, (k, v) => typeof v === 'number' ? v + 1 : v),
+            Array.from({ length: 2 }, (_, i) => i).join(),
+            [...numbers(), ...iterable].join()
+        ].join('|'));
+    `);
+    assert.deepStrictEqual(out, ['home|a,b|Abc|{"n":2}|0,1|1,2,3']);
+});
+
+test('reduce, findLast, flatMap, Array.from and functions passed by name wait for commands', async () => {
+    const out = await run(`
+        log.info(els.reduce((text, el) => text + web.getText(el), ''));
+        log.info(els.reduceRight((text, el) => text + web.getText(el), ''));
+        log.info(els.findLast(el => web.getText(el) < 'c').name);
+        log.info(els.flatMap(el => [web.getText(el)]).join());
+        log.info(Array.from(els, el => web.getText(el)).join());
+        log.info(els.map(web.getText).join());
+    `);
+    assert.deepStrictEqual(out.filter(line => !line.startsWith('got ')), ['abc', 'cba', 'b', 'a,b,c', 'a,b,c', 'a,b,c']);
+});
+
+test('optional calls, constructor arguments, tagged templates and then/catch', async () => {
+    const out = await run(`
+        const nothing = null;
+        function tag(strings, el) { return strings[0] + web.getText(el); }
+        log.info(web?.getText(els[1]).toUpperCase());
+        log.info(String(nothing?.get().length) + String(nothing?.list.find(x => web.getText(x))));
+        log.info(new Error(web.getText(els[1])).message);
+        log.info(tag\`is \${els[1]}\`);
+        log.info(web.getText(els[1]).then(name => name + '!'));
+        log.info(web.getText(els[1]).catch(() => 'failed'));
+    `);
+    assert.deepStrictEqual(out.filter(line => !line.startsWith('got ')),
+        ['B', 'undefinedundefined', 'b', 'is b', 'b!', 'b']);
+});
+
+test('private getters, and getters which only read other getters', async () => {
+    const out = await run(`
+        class Page {
+            get #first() { return web.getText(els[0]); }
+            get name() { return web.getText(els[1]); }
+            get title() { return this.name; }
+            get upper() { return this.title.toUpperCase(); }
+            first() { return this.#first; }
+        }
+        const page = new Page();
+        log.info(page.first() + page.upper + page?.title);
+    `);
+    assert.deepStrictEqual(out.filter(line => !line.startsWith('got ')), ['aBb']);
+});
+
+test('commands in an iterator are reported', () => {
+    assert.throws(() => transform('const x = { *[Symbol.iterator]() { yield web.getTitle(); } };', 'test.js', true),
+        /Symbol\.iterator/);
+});
+
+test('a function taken from a required file and passed by name is awaited', async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { installRequireHook, uninstallRequireHook } = require('../build/core/scriptTransformer');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ox-by-name-'));
+    try {
+        fs.writeFileSync(path.join(dir, 'helpers.js'), 'module.exports.double = (x) => x * 2;');
+        fs.writeFileSync(path.join(dir, 'reexport.js'), "export * from './helpers-esm';");
+        fs.writeFileSync(path.join(dir, 'helpers-esm.js'), 'export const one = 1;');
+        fs.writeFileSync(path.join(dir, 'main.js'), [
+            "const { double } = require('./helpers');",
+            "const { one } = require('./reexport');",
+            'global.__got = [[one, 2].map(double), [1, 2].reduce((s, x) => s + double(x), 0)];'
+        ].join('\n'));
+        installRequireHook(dir);
+        try {
+            await require(path.join(dir, 'main.js'));
+            assert.deepStrictEqual(global.__got, [[2, 4], 6]);
+        } finally {
+            uninstallRequireHook();
+        }
+    } finally {
+        delete global.__got;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
