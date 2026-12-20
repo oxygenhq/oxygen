@@ -753,6 +753,81 @@ function hoistParameterDefaults(path, t) {
 // path.buildCodeFrameError() gives a readable message but no `.loc`, so Oxygen's error
 // reporting (OxygenError.generateLocation) can't tell where in the user's file it happened and
 // falls back to the first stack frame - which is this transformer, not the user's code.
+const OXYGEN_TOP_LEVEL_HELPER_NAME = '__oxygenTopLevel';
+
+// Runs the top level of a support file that has something to wait for (see Program.exit). The
+// top level is a generator with a `yield` wherever there would be an `await`. While every yielded
+// value is a plain value - a call to a helper that runs no commands - the file runs to the end
+// synchronously, like any other require(), and gets no `__ready`. Only when a value really is a
+// Promise (a command, or a function that runs commands) does the rest run asynchronously, and
+// `module.exports.__ready` resolves once it is done. A plain require() made in the meantime gets the
+// exports as they are at that moment: reading from them waits for nothing, so it fails with a clear
+// error while the file is still loading, and reads the final exports (even if the file replaced
+// `module.exports`) once it is done.
+function buildOxygenTopLevelHelperDecl() {
+    return babel.template.statement.ast(`
+        function ${OXYGEN_TOP_LEVEL_HELPER_NAME}(mod, body, self) {
+            var isThenable = function (v) {
+                return !!v && (typeof v === 'object' || typeof v === 'function') && typeof v.then === 'function';
+            };
+            var it = body.call(self);
+            var step = it.next();
+            while (!step.done && !isThenable(step.value)) {
+                step = it.next(step.value);
+            }
+            if (step.done) {
+                return;
+            }
+            var loading = true;
+            var ready = (async function () {
+                try {
+                    while (!step.done) {
+                        var value;
+                        var failed = false;
+                        try {
+                            value = await step.value;
+                        } catch (e) {
+                            failed = true;
+                            value = e;
+                        }
+                        step = failed ? it.throw(value) : it.next(value);
+                    }
+                } finally {
+                    loading = false;
+                }
+            })();
+            var current = mod.exports;
+            if (!current || (typeof current !== 'object' && typeof current !== 'function')) {
+                return;
+            }
+            current.__ready = ready;
+            if (typeof current !== 'object') {
+                return;
+            }
+            var placeholder = new Proxy(current, {
+                get: function (target, key, receiver) {
+                    if (typeof key === 'symbol' || key in target) {
+                        return Reflect.get(target, key, receiver);
+                    }
+                    if (!loading) {
+                        var final = mod.exports;
+                        return final === placeholder ? undefined : final[key];
+                    }
+                    if (key === 'then' || key === 'toJSON' || key === 'constructor' || key === 'inspect' ||
+                        key === 'default' || key.charAt(0) === '_' || key.charAt(0) === '$' || key.charAt(0) === '@') {
+                        return undefined;
+                    }
+                    throw new Error(mod.filename + ' has not finished loading, so ' + key + ' is not there yet: its ' +
+                        'top level waits for a command or for a function that runs commands. Require it ' +
+                        'inside a function or from the test script, or move that call at its top level ' +
+                        'into a function.');
+                }
+            });
+            mod.exports = placeholder;
+        }
+    `);
+}
+
 function buildUserCodeError(path, message) {
     const err = path.buildCodeFrameError(message);
     if (path.node.loc && path.node.loc.start) {
@@ -947,20 +1022,25 @@ function createAsyncTransformPlugin() {
                         }
                         if (!state.opts.wrapInIIFE) {
                             if (state.wrapTopLevelInReady) {
-                                const readyBody = [...path.node.body];
-                                const readyIIFE = t.callExpression(
-                                t.arrowFunctionExpression([], t.blockStatement(readyBody), true),
-                                []
-                            );
-                                path.node.body = [t.expressionStatement(
-                                t.assignmentExpression('=',
-                                    t.memberExpression(
-                                        t.memberExpression(t.identifier('module'), t.identifier('exports')),
-                                        t.identifier('__ready')
-                                    ),
-                                    readyIIFE
-                                )
-                            )];
+                                // Not an async function: that would delay the exports even when every
+                                // call returns a plain value. A generator lets the helper above run it
+                                // synchronously until something really returns a Promise.
+                                path.traverse({
+                                    Function(fnPath) {
+                                        fnPath.skip();
+                                    },
+                                    AwaitExpression(awaitPath) {
+                                        const yieldExpr = t.yieldExpression(awaitPath.node.argument);
+                                        yieldExpr.loc = awaitPath.node.loc;
+                                        awaitPath.replaceWith(yieldExpr);
+                                    }
+                                });
+                                const topLevel = t.functionExpression(null, [], t.blockStatement([...path.node.body]), true);
+                                path.node.body = [
+                                    buildOxygenTopLevelHelperDecl(),
+                                    t.expressionStatement(t.callExpression(t.identifier(OXYGEN_TOP_LEVEL_HELPER_NAME),
+                                        [t.identifier('module'), topLevel, t.thisExpression()]))
+                                ];
                             }
                             return;
                         }

@@ -276,3 +276,88 @@ test('a function taken from a required file and passed by name is awaited', asyn
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+// writes `files` into a temp folder, runs `fn(dir)` with the require hook installed, then cleans up
+async function withSupportFiles(files, fn) {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { installRequireHook, uninstallRequireHook } = require('../build/core/scriptTransformer');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ox-transformer-'));
+    try {
+        for (const [name, code] of Object.entries(files)) {
+            fs.writeFileSync(path.join(dir, name), code);
+        }
+        installRequireHook(dir);
+        try {
+            // the real path: require.cache keys use it (os.tmpdir() is a symlink on macOS)
+            await fn(fs.realpathSync(dir));
+        } finally {
+            uninstallRequireHook();
+        }
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+test('a support file whose top level calls only synchronous helpers loads synchronously', async () => {
+    const path = require('node:path');
+    await withSupportFiles({
+        'utils.js': 'class Utils { static stamp() { return "1700"; } }\nfunction pad(x) { return "#" + x; }\n' +
+            'module.exports = { Utils, pad };\n',
+        // module.exports is replaced after the helper calls
+        'settings.js': "const { Utils, pad } = require('./utils');\n" +
+            'module.exports = { order: { id: `order_${Utils.stamp()}`, ref: pad(7) } };\n',
+        // a plain top-level require from another support file
+        'service.js': "const settings = require('./settings');\nmodule.exports = { orderId: () => settings.order.id + settings.order.ref };\n"
+    }, async (dir) => {
+        const settings = require(path.join(dir, 'settings.js'));
+        assert.deepStrictEqual(settings, { order: { id: 'order_1700', ref: '#7' } }, 'no __ready, nothing delayed');
+        const service = require(path.join(dir, 'service.js'));
+        assert.strictEqual(await service.orderId(), 'order_1700#7');
+    });
+});
+
+test('an error in a synchronous top-level call fails the require', async () => {
+    const path = require('node:path');
+    await withSupportFiles({
+        'utils.js': 'module.exports = { boom() { throw new Error("bad data"); } };\n',
+        'settings.js': "const { boom } = require('./utils');\nmodule.exports = { x: boom() };\n"
+    }, async (dir) => {
+        assert.throws(() => require(path.join(dir, 'settings.js')), /bad data/);
+    });
+});
+
+test('a support file whose top level runs a command still waits for it', async () => {
+    const path = require('node:path');
+    global.web = { getText: async () => { await new Promise(resolve => setTimeout(resolve, 20)); return 'T'; } };
+    try {
+        await withSupportFiles({
+            'slow.js': "const before = 'b';\nconst text = web.getText('x');\nmodule.exports = { text, before };\n",
+            // plain top-level require, used later inside a function
+            'late.js': "const slow = require('./slow');\nmodule.exports = { text: () => slow.text };\n",
+            // plain top-level require, used right away
+            'early.js': "const { text } = require('./slow');\nmodule.exports = { text };\n",
+            'main.js': "const slow = require('./slow');\nglobal.__got = slow.text;\n"
+        }, async (dir) => {
+            // a test script waits for it
+            await require(path.join(dir, 'main.js'));
+            assert.strictEqual(global.__got, 'T');
+            for (const f of ['slow.js', 'late.js', 'early.js', 'main.js']) {
+                delete require.cache[path.join(dir, f)];
+            }
+            // a support file that reads the value once it is ready gets it
+            const late = require(path.join(dir, 'late.js'));
+            await require(path.join(dir, 'slow.js')).__ready;
+            assert.strictEqual(await late.text(), 'T');
+            delete require.cache[path.join(dir, 'slow.js')];
+            // one that reads it while the command still runs gets a clear error, not undefined
+            assert.throws(() => require(path.join(dir, 'early.js')),
+                /slow\.js has not finished loading, so text is not there yet/);
+            await require(path.join(dir, 'slow.js')).__ready;
+        });
+    } finally {
+        delete global.web;
+        delete global.__got;
+    }
+});
