@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## v2.3.1 (2026-12-20)
+
+#### :beetle: Bug Fix
+* A support file whose top level calls your own functions loads synchronously again when those functions run no commands. Since 2.2.1, files that `require()`d it at their top level got empty exports (`Cannot read properties of undefined`). A file whose top level does wait for commands now fails with a clear error when its exports are read before it has loaded.
+
 ## v2.3.0 (2026-12-18)
 
 #### :beetle: Bug Fix
