@@ -338,26 +338,74 @@ test('a support file whose top level runs a command still waits for it', async (
             'late.js': "const slow = require('./slow');\nmodule.exports = { text: () => slow.text };\n",
             // plain top-level require, used right away
             'early.js': "const { text } = require('./slow');\nmodule.exports = { text };\n",
+            // the same from a constructor, which can't wait
+            'sync.js': "class Reader { constructor() { const { text } = require('./slow'); this.text = text; } }\nmodule.exports = { Reader };\n",
             'main.js': "const slow = require('./slow');\nglobal.__got = slow.text;\n"
         }, async (dir) => {
             // a test script waits for it
             await require(path.join(dir, 'main.js'));
             assert.strictEqual(global.__got, 'T');
-            for (const f of ['slow.js', 'late.js', 'early.js', 'main.js']) {
+            for (const f of ['slow.js', 'late.js', 'early.js', 'sync.js', 'main.js']) {
                 delete require.cache[path.join(dir, f)];
             }
-            // a support file that reads the value once it is ready gets it
+            // a support file requiring it waits for it too
             const late = require(path.join(dir, 'late.js'));
-            await require(path.join(dir, 'slow.js')).__ready;
-            assert.strictEqual(await late.text(), 'T');
+            await late.__ready;
+            assert.strictEqual(await require(path.join(dir, 'late.js')).text(), 'T');
+            assert.ok(!('__ready' in require(path.join(dir, 'slow.js'))), 'nothing to wait for once loaded');
             delete require.cache[path.join(dir, 'slow.js')];
-            // one that reads it while the command still runs gets a clear error, not undefined
-            assert.throws(() => require(path.join(dir, 'early.js')),
-                /slow\.js has not finished loading, so text is not there yet/);
+            const early = require(path.join(dir, 'early.js'));
+            await early.__ready;
+            assert.strictEqual(require(path.join(dir, 'early.js')).text, 'T');
+            delete require.cache[path.join(dir, 'slow.js')];
+            // reading it while the command still runs, where there is no way to wait, is a clear error
+            const sync = require(path.join(dir, 'sync.js'));
+            assert.throws(() => new sync.Reader(), /slow\.js has not finished loading, so text is not there yet/);
             await require(path.join(dir, 'slow.js')).__ready;
         });
     } finally {
         delete global.web;
+        delete global.__got;
+    }
+});
+
+test('a chain of support files waits for the command at its end', async () => {
+    const path = require('node:path');
+    global.log = { info: async () => { await new Promise(resolve => setTimeout(resolve, 20)); } };
+    try {
+        await withSupportFiles({
+            'file-services.js': "function browseFile(name) { log.info(name); return 'files/' + name; }\nmodule.exports = { browseFile };\n",
+            'options.js': "const { browseFile } = require('./file-services');\nconst pfx = browseFile('a.pfx');\nmodule.exports = { opts: { pfx } };\n",
+            'proxy.js': "import { opts } from './options';\nexport const pfx = opts.pfx;\n",
+            'index.js': "module.exports = require('./proxy');\n",
+            'main.js': "const { pfx } = require('./index');\nglobal.__got = pfx;\n"
+        }, async (dir) => {
+            await require(path.join(dir, 'main.js'));
+            assert.strictEqual(global.__got, 'files/a.pfx');
+        });
+    } finally {
+        delete global.log;
+        delete global.__got;
+    }
+});
+
+test('files requiring each other after a command do not wait for each other forever', async () => {
+    const path = require('node:path');
+    global.log = { info: async () => { await new Promise(resolve => setTimeout(resolve, 20)); } };
+    try {
+        await withSupportFiles({
+            'a.js': "exports.name = 'a';\nlog.info('a');\nconst b = require('./b');\nexports.other = () => b.name;\n",
+            'b.js': "const a = require('./a');\nexports.name = 'b';\nexports.other = () => a.name;\n",
+            'main.js': "const a = require('./a');\nconst b = require('./b');\nglobal.__got = [a.other(), b.other()];\n"
+        }, async (dir) => {
+            let timer;
+            const timeout = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('hangs')), 2000); });
+            await Promise.race([require(path.join(dir, 'main.js')), timeout]);
+            clearTimeout(timer);
+            assert.deepStrictEqual(global.__got, ['b', 'a']);
+        });
+    } finally {
+        delete global.log;
         delete global.__got;
     }
 });

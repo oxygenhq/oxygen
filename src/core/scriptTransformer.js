@@ -364,43 +364,31 @@ const OXYGEN_REQUIRE_HELPER_NAME = '__oxygenRequire';
 
 // Builds the runtime helper this plugin rewrites require() calls to go through
 // (see the CallExpression visitor). It does the real, synchronous require(id)
-// exactly as before, then — only if the result carries a `__ready` promise (see
-// the Program.enter wrapping below) — returns that promise instead, resolving to
-// the module once it's actually finished its top-level work. Ordinary requires
-// (npm packages, plain data/page-object files with no top-level Oxygen calls)
-// have no `__ready`, so this is a transparent passthrough for them.
-function buildOxygenRequireHelperDecl(t) {
-    const idParam = t.identifier('id');
-    const mVar = t.identifier('m');
-    const mDecl = t.variableDeclaration('var', [
-        t.variableDeclarator(mVar, t.callExpression(t.identifier('require'), [idParam]))
-    ]);
-    const readyMember = t.memberExpression(mVar, t.identifier('__ready'));
-    const thenMember = t.memberExpression(readyMember, t.identifier('then'));
-    const condition = t.logicalExpression('&&',
-        t.logicalExpression('&&',
-            mVar,
-            t.binaryExpression('===', t.unaryExpression('typeof', mVar), t.stringLiteral('object'))
-        ),
-        t.logicalExpression('&&',
-            readyMember,
-            t.binaryExpression('===', t.unaryExpression('typeof', thenMember), t.stringLiteral('function'))
-        )
-    );
-    // The module is read again once it is ready: a file that does `module.exports = {...}` in its (now
-    // async) top level has replaced the object `m` that was captured before that happened.
-    const thenCallback = t.functionExpression(null, [], t.blockStatement([
-        t.returnStatement(t.callExpression(t.identifier('require'), [t.cloneNode(idParam)]))
-    ]));
-    const ifStmt = t.ifStatement(
-        condition,
-        t.blockStatement([t.returnStatement(t.callExpression(thenMember, [thenCallback]))])
-    );
-    return t.functionDeclaration(
-        t.identifier(OXYGEN_REQUIRE_HELPER_NAME),
-        [idParam],
-        t.blockStatement([mDecl, ifStmt, t.returnStatement(mVar)])
-    );
+// exactly as before, then — only if the result carries a `__ready` promise, i.e.
+// it is still loading (see buildOxygenTopLevelHelperDecl) — returns that promise
+// instead, resolving to the module once it's actually finished its top-level work.
+// Anything else (npm packages, plain data/page-object files) is passed through.
+// The module is read again once it is ready: a file that does `module.exports = {...}`
+// after a command has replaced the object captured before that happened.
+// A file which (indirectly) requires the one asking is not waited for: it is itself
+// waiting for that require(), so neither would ever finish.
+function buildOxygenRequireHelperDecl() {
+    return babel.template.statement.ast(`
+        function ${OXYGEN_REQUIRE_HELPER_NAME}(id) {
+            var m = require(id);
+            for (var p = module; p; p = p.parent) {
+                if (p.exports === m) {
+                    return m;
+                }
+            }
+            if (m && m.__ready && typeof m.__ready.then === 'function') {
+                return m.__ready.then(function () {
+                    return require(id);
+                });
+            }
+            return m;
+        }
+    `);
 }
 
 // true if `node` (a top-level statement of a Program) contains an Oxygen-namespace
@@ -430,6 +418,30 @@ function programHasTopLevelOxygenCall(programPath, accessors) {
 }
 
 const isRelativePath = (value) => typeof value === 'string' && /^\.{1,2}[\\/]/.test(value);
+
+// true if the top level of the file loads another file rather than a package: `require('./x')`,
+// `import x from './x'`, `export * from './x'` or a computed path. That file may still be loading
+// (its own top level waiting for a command), so this one has to be able to wait for it.
+function programLoadsUserFile(programPath) {
+    const isPackageName = (node) => node.type === 'StringLiteral' &&
+        !node.value.startsWith('.') && !nodePath.isAbsolute(node.value);
+    let found = false;
+    programPath.traverse({
+        Function(fnPath) {
+            fnPath.skip();
+        },
+        'ClassProperty|ClassPrivateProperty|StaticBlock'(initPath) {
+            initPath.skip();
+        },
+        'ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration'(declPath) {
+            found = found || (!!declPath.node.source && !isPackageName(declPath.node.source));
+        },
+        CallExpression(callPath) {
+            found = found || (isRequireCall(callPath.node) && !isPackageName(callPath.node.arguments[0]));
+        }
+    });
+    return found;
+}
 
 // true if the call is to a function of the user's own code: one declared in this file, or taken
 // from another of the user's files (`import x from './x'`, `const { f } = require('./x')`).
@@ -794,6 +806,10 @@ function buildOxygenTopLevelHelperDecl() {
                     }
                 } finally {
                     loading = false;
+                    // loaded - a file requiring this one from now on has nothing to wait for
+                    if (current && current.__ready === ready) {
+                        delete current.__ready;
+                    }
                 }
             })();
             var current = mod.exports;
@@ -987,7 +1003,7 @@ function createAsyncTransformPlugin() {
                     // awaited); the wrapping itself happens in Program.exit, after the
                     // commonjs plugin has converted any import/export statements - wrapping
                     // here would bury them inside the function, where they are invalid.
-                        state.wrapTopLevelInReady = programHasTopLevelOxygenCall(path, state.asyncGetters);
+                        state.wrapTopLevelInReady = programHasTopLevelOxygenCall(path, state.asyncGetters) || programLoadsUserFile(path);
                     },
                     exit(path, state) {
                     // `import x from './y'` becomes a plain top-level require() only here, when
@@ -1012,7 +1028,7 @@ function createAsyncTransformPlugin() {
                             });
                         }
                         if (state.needsOxygenRequireHelper) {
-                            path.node.body.unshift(buildOxygenRequireHelperDecl(t));
+                            path.node.body.unshift(buildOxygenRequireHelperDecl());
                         }
                         if (state.needsOxygenForEachHelper) {
                             path.node.body.unshift(buildOxygenForEachHelperDecl());
