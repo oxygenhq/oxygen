@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v2.3.2 (2026-12-24)
+
+#### :beetle: Bug Fix
+* A file which requires or imports a file that is still running commands now waits for it, instead of getting `undefined` or a "has not finished loading" error.
+
+#### :house: Internal
+* Update dependencies.
+
 ## v2.3.1 (2026-12-20)
 
 #### :beetle: Bug Fix
