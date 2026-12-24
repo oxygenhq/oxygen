@@ -230,7 +230,9 @@ module.exports = function() {
 
             // Message object
             const message = {
-                from: _smtpConfig.username,
+                // nodemailer rejects a sender which is not an address (a user name such as
+                // "apikey" or "DOMAIN\user"), so no sender is given in that case
+                from: _smtpConfig.username.includes('@') ? _smtpConfig.username : undefined,
                 to: to,
                 // Subject of the message
                 subject: subject || '',
